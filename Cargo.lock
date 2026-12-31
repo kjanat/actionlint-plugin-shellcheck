@@ -296,9 +296,9 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
 name = "rshellcheck-core"
-version = "1.2.0"
+version = "3.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "80fde086b47d847f3718bd89743002f342f52ffbe9ef5eb03e844fc41ce86260"
+checksum = "16c0373f7e34145fba3a69c872e97f7748ace47d01f3c5eb01cff6a694d0ec96"
 dependencies = [
  "im-rc",
  "reblessive",
