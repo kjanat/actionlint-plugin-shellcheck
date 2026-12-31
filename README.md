@@ -137,7 +137,7 @@ locally.
 
 ## Release
 
-Enable immutable releases in the repository settings, then push a signed `v` tag. The build action uses the tag exported in its source archive, falling back to the exact workflow tag if the archive has a different or missing description. It sets the package version before running locked Cargo builds. The release workflow reuses CI and downloads the tested package and receipt. The registry's shared `publish` action requires both.
+Enable immutable releases in the repository settings, then push a signed `v` tag. The build action uses the tag exported in its source archive, and rejects an archive whose tag differs from the workflow tag. It sets the package version before running locked Cargo builds. The release workflow reuses CI and downloads the tested package and receipt. The registry's shared `publish` action requires both.
 It uses `contents: write` to publish files and `id-token: write` to authenticate the tag and repository. It needs no
 publisher secret.
 
