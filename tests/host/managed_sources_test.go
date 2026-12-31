@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,54 +40,15 @@ func TestManagedSourceGrantsThroughCLI(t *testing.T) {
 		t.Setenv(name, "http://127.0.0.1:1")
 	}
 	t.Setenv("NO_PROXY", "")
-	inspected, err := pluginartifact.Resolve(t.Context(), artifact, pluginartifact.Options{})
-	if err != nil {
-		t.Fatal(err)
+	if output, err := exec.CommandContext(t.Context(), "git", "init", "-q", root).CombinedOutput(); err != nil {
+		t.Fatalf("init fixture: %v\n%s", err, output)
 	}
-	var metadata struct {
-		ID        string `json:"id"`
-		Version   string `json:"plugin_version"`
-		Interface string `json:"interface"`
-		WITSHA256 string `json:"wit_sha256"`
-	}
-	if err := json.Unmarshal(inspected.Info.Metadata, &metadata); err != nil {
-		t.Fatal(err)
-	}
-	version := "v" + metadata.Version
-	const repository = "github.com/kjanat/actionlint-plugin-shellcheck"
-	lock, err := json.Marshal(struct {
-		SchemaVersion int                 `json:"schema_version"`
-		Plugins       []map[string]string `json:"plugins"`
-	}{1, []map[string]string{{
-		"registry": "https://plugins.actionlint.kjanat.dev/", "name": repository,
-		"repository_id": "1", "owner_id": "1", "plugin_id": metadata.ID,
-		"selector": version, "version": version, "kind": "component", "asset": "plugin.wasm",
-		"url":    "https://" + repository + "/releases/download/" + version + "/plugin.wasm",
-		"sha256": inspected.Info.SHA256, "contract": metadata.Interface + "#sha256=" + metadata.WITSHA256,
-	}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	cacheBase, err := os.UserCacheDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	artifactCache := filepath.Join(cacheBase, "actionlint", "artifacts")
+	configuration, installed := installCandidate(t, binary, root, artifact)
 	inside := filepath.Join(root, "sources")
-	for _, directory := range []string{filepath.Join(root, ".git"), filepath.Join(inside, "sub"), filepath.Join(outside, "sub"), artifactCache} {
-		if err := os.MkdirAll(directory, 0o700); err != nil {
+	for _, dir := range []string{inside, outside} {
+		if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o700); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err := os.WriteFile(filepath.Join(root, "actionlint.plugins.lock.json"), lock, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	artifactBytes, err := os.ReadFile(artifact)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(artifactCache, inspected.Info.SHA256), artifactBytes, 0o600); err != nil {
-		t.Fatal(err)
 	}
 	const original = "FLAGS='one two'\nSTABLE=one\n"
 	file, outsideFile := filepath.Join(inside, "values.sh"), filepath.Join(outside, "values.sh")
@@ -116,15 +78,14 @@ func TestManagedSourceGrantsThroughCLI(t *testing.T) {
 		{"outside-symlink-parent", escapeLink + string(os.PathSeparator) + "..", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			configuration := filepath.Join(root, "actionlint.yaml")
-			settings := fmt.Sprintf(`plugins: [%s]
+			settings := fmt.Sprintf(`%s
 tools:
   ruff: false
   shellcheck:
     config:
       external-sources: true
       source-path: [%s]
-`, strconv.Quote(repository+"@"+version), strconv.Quote(tc.grant))
+`, installed, strconv.Quote(tc.grant))
 			if err := os.WriteFile(configuration, []byte(settings), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -144,16 +105,16 @@ jobs:
 			if err := os.WriteFile(workflow, []byte(content), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			command := exec.CommandContext(t.Context(), binary, "check", "--json", "--no-tool", "ruff", "--config", configuration, workflow)
+			command := exec.CommandContext(t.Context(), binary, "check", "--offline", "--json", "--no-tool", "ruff", "--config", configuration, workflow)
 			command.Dir = root
 			var stderr bytes.Buffer
 			command.Stderr = &stderr
 			output, err := command.Output()
 			exitCode := 3
 			if tc.allowed {
-				exitCode = 1
+				exitCode = 0
 			}
-			if err == nil || command.ProcessState == nil || command.ProcessState.ExitCode() != exitCode {
+			if (err == nil) != tc.allowed || command.ProcessState == nil || command.ProcessState.ExitCode() != exitCode {
 				t.Fatalf("expected exit %d: %v\n%s\n%s", exitCode, err, output, &stderr)
 			}
 			if !tc.allowed {
@@ -176,10 +137,10 @@ jobs:
 				}
 				return
 			}
-			if !result.Completed || len(result.Diagnostics) != 1 || result.Diagnostics[0].Code != "SC2086" {
+			if !result.Completed || len(result.Diagnostics) != 1 || result.Diagnostics[0].Code != "SC2086" || result.Diagnostics[0].Severity != "info" {
 				t.Fatalf("source not analyzed: %+v", result)
 			}
-			protect := exec.CommandContext(t.Context(), binary, "check", "--no-tool", "ruff", "--config", configuration, "--output-file", file, "--yes", workflow)
+			protect := exec.CommandContext(t.Context(), binary, "check", "--offline", "--no-tool", "ruff", "--config", configuration, "--output-file", file, "--yes", workflow)
 			protect.Dir = root
 			output, err = protect.CombinedOutput()
 			if err == nil || protect.ProcessState == nil || protect.ProcessState.ExitCode() != 3 || !strings.Contains(string(output), "also an input") {
@@ -194,4 +155,55 @@ jobs:
 	if source, err := os.ReadFile(outsideFile); err != nil || string(source) != original {
 		t.Fatalf("outside source changed: %q, %v", source, err)
 	}
+}
+
+func installCandidate(t *testing.T, binary, root, artifact string) (string, []byte) {
+	t.Helper()
+	inspected, err := pluginartifact.Resolve(t.Context(), artifact, pluginartifact.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var metadata struct {
+		ID        string `json:"id"`
+		Version   string `json:"plugin_version"`
+		Interface string `json:"interface"`
+		WITSHA256 string `json:"wit_sha256"`
+	}
+	if err := json.Unmarshal(inspected.Info.Metadata, &metadata); err != nil {
+		t.Fatal(err)
+	}
+	version := "v" + metadata.Version
+	const repository = "github.com/kjanat/actionlint-plugin-shellcheck"
+	catalogue := t.TempDir()
+	wasm, err := os.ReadFile(artifact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string][]byte{
+		"index.json":                              fmt.Appendf(nil, `{"schema_version":1,"source":"candidate","plugins":[{"name":%q,"plugin_id":%q,"manifest":"plugins/shellcheck/index.json"}]}`, repository, metadata.ID),
+		"plugins/shellcheck/index.json":           fmt.Appendf(nil, `{"source":"candidate","name":%q,"plugin_id":%q,"versions":[{"version":%q,"record":"versions/plugin.json"}]}`, repository, metadata.ID, version),
+		"plugins/shellcheck/versions/plugin.json": fmt.Appendf(nil, `{"source":"candidate","url":"plugin.wasm","artifact":{"kind":"component","sha256":%q,"plugin_id":%q,"plugin_version":%q,"repository":%q,"contract":%q,"metadata":%s}}`, inspected.Info.SHA256, metadata.ID, metadata.Version, repository, metadata.Interface+"#sha256="+metadata.WITSHA256, inspected.Info.Metadata),
+		"plugin.wasm":                             wasm,
+	}
+	for name, data := range files {
+		path := filepath.Join(catalogue, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	registry := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(catalogue), "/") + "/"}
+	install := exec.CommandContext(t.Context(), binary, "plugin", "install", repository+"@"+version, "--registry", registry.String())
+	install.Dir = root
+	if output, err := install.CombinedOutput(); err != nil {
+		t.Fatalf("install candidate: %v\n%s", err, output)
+	}
+	configuration := filepath.Join(root, ".github", "actionlint.yaml")
+	installed, err := os.ReadFile(configuration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return configuration, installed
 }

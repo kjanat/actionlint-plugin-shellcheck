@@ -6,27 +6,26 @@ import (
 	"strings"
 	"testing"
 
-	inputmodel "actionlint.kjanat.dev/v2/internal/input"
-	sourcepos "actionlint.kjanat.dev/v2/internal/input/source"
+	sourcepos "actionlint.kjanat.dev/v2/internal/base/sourcetext"
+	inputmodel "actionlint.kjanat.dev/v2/internal/input/checkrequest"
 	"actionlint.kjanat.dev/v2/internal/input/workspace"
 
 	"actionlint.kjanat.dev/v2/internal/checking"
-	checkinputs "actionlint.kjanat.dev/v2/internal/checking/inputs"
 	"actionlint.kjanat.dev/v2/internal/results"
 )
 
 const directiveWorkflowPrefix = "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n"
 
-func directiveFindings(t *testing.T, component checkinputs.Checker, source string) []results.Diagnostic {
+func directiveFindings(t *testing.T, component results.Analyzer, source string) []results.Diagnostic {
 	t.Helper()
-	result, err := checking.Analyze(t.Context(), checking.Options{Tools: pluginTools(), Analyzers: []checkinputs.Registration{{Checker: component}}}, []workspace.Source{{Path: "workflow.yml", Content: []byte(source)}})
+	result, err := checking.Analyze(t.Context(), checking.Options{Tools: pluginTools(), Analyzers: []results.AnalyzerRegistration{{Analyzer: component}}}, []workspace.InputFile{{Path: "workflow.yml", Content: []byte(source)}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var findings []results.Diagnostic
 	for _, finding := range result.Diagnostics {
 		if finding.Rule == "shellcheck" {
-			findings = append(findings, finding)
+			findings = append(findings, finding.Diagnostic)
 		}
 	}
 	return findings
@@ -117,7 +116,7 @@ func TestYAMLDirectivesBelongToEachInvokedDocument(t *testing.T) {
 		}
 	}
 	result, err := checking.Check(t.Context(), checking.Options{Tools: pluginTools(),
-		WorkingDir: root, Analyzers: []checkinputs.Registration{{Checker: component}},
+		WorkingDir: root, Analyzers: []results.AnalyzerRegistration{{Analyzer: component}},
 		SkipProjectConfig: true,
 	}, inputmodel.Request{Kind: inputmodel.Files, Paths: []string{filepath.Join(root, ".github", "workflows", "ci.yml")}})
 	if err != nil {
@@ -126,7 +125,7 @@ func TestYAMLDirectivesBelongToEachInvokedDocument(t *testing.T) {
 	var findings []results.Diagnostic
 	for _, finding := range result.Diagnostics {
 		if finding.Rule == "shellcheck" {
-			findings = append(findings, finding)
+			findings = append(findings, finding.Diagnostic)
 		}
 	}
 	if len(findings) != 1 || findings[0].Code != "SC2086" || findings[0].Start != (sourcepos.Position{Line: 9, Column: 17}) {

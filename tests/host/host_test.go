@@ -13,24 +13,24 @@ import (
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/checking/executor"
-	tools "actionlint.kjanat.dev/v2/internal/checking/scripts/contract"
-	"actionlint.kjanat.dev/v2/internal/checking/scripts/registry"
+	tools "actionlint.kjanat.dev/v2/internal/checking/scriptanalysis/contract"
+	"actionlint.kjanat.dev/v2/internal/checking/scriptanalysis/registry"
 
-	sourcepos "actionlint.kjanat.dev/v2/internal/input/source"
+	sourcepos "actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/input/workspace"
 	pluginartifact "actionlint.kjanat.dev/v2/internal/plugins/artifacts"
 
 	"actionlint.kjanat.dev/v2/internal/checking"
-	checkinputs "actionlint.kjanat.dev/v2/internal/checking/inputs"
-	rule "actionlint.kjanat.dev/v2/internal/checking/rules"
-	componenthost "actionlint.kjanat.dev/v2/internal/plugins/execution/component"
+	checkinputs "actionlint.kjanat.dev/v2/internal/model/checkinputs"
+	rule "actionlint.kjanat.dev/v2/internal/model/rule"
+	componenthost "actionlint.kjanat.dev/v2/internal/plugins/pluginexecution/component"
 	"actionlint.kjanat.dev/v2/internal/results"
 )
 
 const workflow = "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo $HOME\n      - run: |\n          [[ -n \"$HOME\" ]]\n        shell: sh\n      - run: Write-Host $x\n        shell: pwsh\n"
 
 func pluginTools() []tools.Registration {
-	return registry.Registrations(registry.Selections{"shellcheck": {Command: "shellcheck", ManagedOnly: true}})
+	return registry.Registrations(registry.ToolSelections{"shellcheck": {Command: "shellcheck", ManagedOnly: true}})
 }
 
 func pluginPath() string {
@@ -42,7 +42,7 @@ func pluginPath() string {
 
 func load(t *testing.T) *componenthost.Plugin {
 	t.Helper()
-	component, err := componenthost.Load(t.Context(), pluginPath(), componenthost.Options{ReservedRules: checking.BuiltinRuleNames()})
+	component, err := componenthost.LoadComponentPlugin(t.Context(), pluginPath(), componenthost.Options{ReservedRules: checking.BuiltinRuleNames()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,18 +61,18 @@ func analyze(t *testing.T, options string) []results.Diagnostic {
 	if name := component.Descriptor().Name; name != "shellcheck" {
 		t.Fatalf("plugin name %q", name)
 	}
-	registration := checkinputs.Registration{Checker: component}
+	registration := results.AnalyzerRegistration{Analyzer: component}
 	if options != "" {
 		registration.Options = json.RawMessage(options)
 	}
-	result, err := checking.Analyze(ctx, checking.Options{Tools: pluginTools(), Analyzers: []checkinputs.Registration{registration}}, []workspace.Source{{Path: "workflow.yml", Content: []byte(workflow)}})
+	result, err := checking.Analyze(ctx, checking.Options{Tools: pluginTools(), Analyzers: []results.AnalyzerRegistration{registration}}, []workspace.InputFile{{Path: "workflow.yml", Content: []byte(workflow)}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var findings []results.Diagnostic
 	for _, finding := range result.Diagnostics {
 		if finding.Rule == "shellcheck" {
-			findings = append(findings, finding)
+			findings = append(findings, finding.Diagnostic)
 		}
 	}
 	return findings
@@ -112,11 +112,11 @@ func TestPluginOptionsDisableCodes(t *testing.T) {
 func TestPluginRejectsUnknownOptions(t *testing.T) {
 	ctx := context.Background()
 	component := load(t)
-	_, err := checking.Analyze(ctx, checking.Options{Tools: pluginTools(), Analyzers: []checkinputs.Registration{{Checker: component, Options: json.RawMessage(`{"shel": "sh"}`)}}}, []workspace.Source{{Path: "workflow.yml", Content: []byte(workflow)}})
+	_, err := checking.Analyze(ctx, checking.Options{Tools: pluginTools(), Analyzers: []results.AnalyzerRegistration{{Analyzer: component, Options: json.RawMessage(`{"shel": "sh"}`)}}}, []workspace.InputFile{{Path: "workflow.yml", Content: []byte(workflow)}})
 	if err == nil || !strings.Contains(err.Error(), "additional properties") || !strings.Contains(err.Error(), "shel") {
 		t.Fatalf("expected host schema error, got %v", err)
 	}
-	findings, err := executor.Run(ctx, checkinputs.Input{}, []checkinputs.Registration{{Checker: component, Options: json.RawMessage(`{"shel":"sh"}`)}})
+	findings, err := executor.Run(ctx, checkinputs.AnalyzerInput{}, []results.AnalyzerRegistration{{Analyzer: component, Options: json.RawMessage(`{"shel":"sh"}`)}})
 	if len(findings) != 0 || err == nil || !strings.Contains(err.Error(), "additional properties") || !strings.Contains(err.Error(), "shel") {
 		t.Fatalf("expected direct host schema rejection, got %v, %v", findings, err)
 	}
@@ -132,29 +132,29 @@ func TestPluginValidatesOptionalCheckNames(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = checking.Analyze(t.Context(), checking.Options{Tools: pluginTools(), Analyzers: []checkinputs.Registration{{Checker: component, Options: options}}}, []workspace.Source{{Path: "workflow.yml", Content: []byte(workflow)}})
+			_, err = checking.Analyze(t.Context(), checking.Options{Tools: pluginTools(), Analyzers: []results.AnalyzerRegistration{{Analyzer: component, Options: options}}}, []workspace.InputFile{{Path: "workflow.yml", Content: []byte(workflow)}})
 			if err == nil || !strings.Contains(err.Error(), "jsonschema validation failed") || !strings.Contains(err.Error(), "/enable/0") {
 				t.Fatalf("expected schema rejection for %q, got %v", name, err)
 			}
-			findings, err := executor.Run(t.Context(), checkinputs.Input{}, []checkinputs.Registration{{Checker: component, Options: options}})
+			findings, err := executor.Run(t.Context(), checkinputs.AnalyzerInput{}, []results.AnalyzerRegistration{{Analyzer: component, Options: options}})
 			if len(findings) != 0 || err == nil || !strings.Contains(err.Error(), "/enable/0") {
 				t.Fatalf("expected direct host schema rejection, got %v, %v", findings, err)
 			}
 		})
 	}
-	if _, err := analyzeSources(t, component, checkinputs.Input{Scripts: []checkinputs.Script{sourceScript("true")}, Options: json.RawMessage(`{"enable":["all"]}`)}); err != nil {
+	if _, err := analyzeSources(t, component, checkinputs.AnalyzerInput{Scripts: []checkinputs.Script{sourceScript("true")}, Options: json.RawMessage(`{"enable":["all"]}`)}); err != nil {
 		t.Fatalf("all selector rejected: %v", err)
 	}
 }
 
 type rawFixAnalyzer struct {
-	checkinputs.Checker
+	results.Analyzer
 	checkinputs.ToolIntegrator
 	inspected bool
 }
 
-func (a *rawFixAnalyzer) CheckDocument(ctx context.Context, input checkinputs.Input) ([]results.Diagnostic, error) {
-	findings, err := a.Checker.CheckDocument(ctx, input)
+func (a *rawFixAnalyzer) AnalyzeDocument(ctx context.Context, input checkinputs.AnalyzerInput) ([]results.Diagnostic, error) {
+	findings, err := a.Analyzer.AnalyzeDocument(ctx, input)
 	if err != nil {
 		return findings, err
 	}
@@ -176,8 +176,8 @@ func (a *rawFixAnalyzer) CheckDocument(ctx context.Context, input checkinputs.In
 
 func TestFixRevisionsUseDeclaringPathBeforePolicy(t *testing.T) {
 	component := load(t)
-	checked := &rawFixAnalyzer{Checker: component, ToolIntegrator: component}
-	_, err := checking.Analyze(t.Context(), checking.Options{Tools: pluginTools(), Analyzers: []checkinputs.Registration{{Checker: checked}}}, []workspace.Source{{Path: "workflow.yml", Content: []byte(workflow)}})
+	checked := &rawFixAnalyzer{Analyzer: component, ToolIntegrator: component}
+	_, err := checking.Analyze(t.Context(), checking.Options{Tools: pluginTools(), Analyzers: []results.AnalyzerRegistration{{Analyzer: checked}}}, []workspace.InputFile{{Path: "workflow.yml", Content: []byte(workflow)}})
 	if err != nil {
 		t.Fatal(err)
 	}

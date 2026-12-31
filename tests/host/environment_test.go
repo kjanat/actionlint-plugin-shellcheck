@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/checking"
-	checkinputs "actionlint.kjanat.dev/v2/internal/checking/inputs"
 	"actionlint.kjanat.dev/v2/internal/input/workspace"
+	checkinputs "actionlint.kjanat.dev/v2/internal/model/checkinputs"
 	"actionlint.kjanat.dev/v2/internal/results"
 )
 
@@ -47,8 +47,8 @@ func TestScopedEnvironmentNamesThroughComponent(t *testing.T) {
 			component := load(t)
 			source := fmt.Sprintf("on: push\n%sjobs:\n  build:\n    runs-on: %s\n    steps:\n%spermissions: {}\n", tc.workflowEnv, tc.runner, tc.steps)
 			result, err := checking.Analyze(t.Context(), checking.Options{
-				Tools: pluginTools(), Analyzers: []checkinputs.Registration{{Checker: component}},
-			}, []workspace.Source{{Path: "workflow.yml", Content: []byte(source)}})
+				Tools: pluginTools(), Analyzers: []results.AnalyzerRegistration{{Analyzer: component}},
+			}, []workspace.InputFile{{Path: "workflow.yml", Content: []byte(source)}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -69,23 +69,23 @@ func TestScopedEnvironmentNamesThroughComponent(t *testing.T) {
 }
 
 type environmentInspector struct {
-	checkinputs.Checker
+	results.Analyzer
 	checkinputs.ToolIntegrator
 	scripts []checkinputs.Script
 }
 
-func (a *environmentInspector) CheckDocument(ctx context.Context, input checkinputs.Input) ([]results.Diagnostic, error) {
+func (a *environmentInspector) AnalyzeDocument(ctx context.Context, input checkinputs.AnalyzerInput) ([]results.Diagnostic, error) {
 	a.scripts = append(a.scripts, input.Scripts...)
-	return a.Checker.CheckDocument(ctx, input)
+	return a.Analyzer.AnalyzeDocument(ctx, input)
 }
 
 func TestStepEnvironmentNamesDoNotLeakToLaterSteps(t *testing.T) {
 	component := load(t)
-	inspector := &environmentInspector{Checker: component, ToolIntegrator: component}
+	inspector := &environmentInspector{Analyzer: component, ToolIntegrator: component}
 	const source = "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo first\n        env: { step_only_variable: one }\n      - run: echo second\npermissions: {}\n"
 	_, err := checking.Analyze(t.Context(), checking.Options{
-		Tools: pluginTools(), Analyzers: []checkinputs.Registration{{Checker: inspector}},
-	}, []workspace.Source{{Path: "workflow.yml", Content: []byte(source)}})
+		Tools: pluginTools(), Analyzers: []results.AnalyzerRegistration{{Analyzer: inspector}},
+	}, []workspace.InputFile{{Path: "workflow.yml", Content: []byte(source)}})
 	if err != nil {
 		t.Fatal(err)
 	}

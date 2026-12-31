@@ -10,11 +10,13 @@ import (
 	"testing/fstest"
 
 	"actionlint.kjanat.dev/v2/internal/checking/executor"
-	rule "actionlint.kjanat.dev/v2/internal/checking/rules"
+	"actionlint.kjanat.dev/v2/internal/languages/yaml/sourcemap"
+	"actionlint.kjanat.dev/v2/internal/model/calls/invocation"
+	rule "actionlint.kjanat.dev/v2/internal/model/rule"
 	scriptmodel "actionlint.kjanat.dev/v2/internal/model/scripts"
 
-	checkinputs "actionlint.kjanat.dev/v2/internal/checking/inputs"
-	sourcepos "actionlint.kjanat.dev/v2/internal/input/source"
+	sourcepos "actionlint.kjanat.dev/v2/internal/base/sourcetext"
+	checkinputs "actionlint.kjanat.dev/v2/internal/model/checkinputs"
 	"actionlint.kjanat.dev/v2/internal/results"
 	"github.com/kjanat/wacogo/wasi/filesystem/preopens"
 )
@@ -32,40 +34,43 @@ func (s *sourceFiles) Open(name string) (fs.File, error) {
 	return f, err
 }
 
-var (
-	sourceEntry      = checkinputs.OccurrenceID(strings.Repeat("a", 64))
-	sourceOccurrence = checkinputs.OccurrenceID(strings.Repeat("b", 64))
-	sourceDocument   = sourcepos.Reference{Document: "ci.yml", Node: "document"}
-)
-
 func sourceScript(text string) checkinputs.Script {
 	reference := sourcepos.Reference{Document: "ci.yml", Node: "run"}
 	script := checkinputs.Script{
-		Reference: reference, Text: text, Path: "ci.yml", Start: sourcepos.Position{Line: 1, Column: 1},
-		Occurrence: checkinputs.ScriptOccurrence{ID: sourceOccurrence, Owner: sourceEntry, Ancestry: []checkinputs.OccurrenceID{sourceEntry}, Declaration: reference, Kind: checkinputs.RunScript},
-		Runtime:    &scriptmodel.Execution{Shell: "bash", ShellKnown: true, Directory: "/workspace", DirectoryKnown: true},
+		Declaration: scriptmodel.Declaration{Reference: reference, Text: text, Path: "ci.yml", Start: sourcepos.Position{Line: 1, Column: 1}},
+		Runtime:     &scriptmodel.Execution{Shell: scriptmodel.Shell{Name: "bash"}, Directory: "/workspace", DirectoryKnown: true},
 	}
+	offset := 0
 	for i, line := range strings.Split(text, "\n") {
-		script.Spans = append(script.Spans, scriptmodel.Span{Line: i + 1, Start: 1, End: len(line) + 1, Document: sourcepos.Position{Line: i + 1, Column: 1}})
+		script.Spans = append(script.Spans, sourcemap.Span{Start: offset, End: offset + len(line), Document: sourcepos.Position{Line: i + 1, Column: 1}})
+		offset += len(line) + 1
 	}
 	return script
 }
 
-func analyzeSources(t *testing.T, component checkinputs.Checker, input checkinputs.Input) ([]results.Diagnostic, error) {
+func analyzeSources(t *testing.T, component results.Analyzer, input checkinputs.AnalyzerInput) ([]results.Diagnostic, error) {
 	t.Helper()
-	script := input.Scripts[0]
-	graph, err := checkinputs.NewCallGraph(checkinputs.CallGraphData{
-		Entry:    checkinputs.InvocationEntry{ID: sourceEntry, Kind: checkinputs.WorkflowEntry, Reference: sourceDocument},
-		Budget:   checkinputs.InvocationBudget{MaxDepth: 1, MaxCalls: 1, MaxScripts: 1},
-		Scripts:  []checkinputs.ScriptOccurrence{script.Occurrence},
-		Complete: true,
-	})
+	script := &input.Scripts[0]
+	sourceDocument := sourcepos.Reference{Document: "ci.yml", Node: "document"}
+	builder, err := invocation.NewBuilder(invocation.EntryWorkflow, sourceDocument, invocation.Budget{MaxDepth: 1, MaxCalls: 1, MaxScripts: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
+	id, err := builder.AddScript(builder.RootContext(), script.Reference, invocation.ScriptRun, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph, err := builder.Publish()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ok bool
+	if script.Occurrence, ok = graph.Script(id); !ok {
+		t.Fatal("missing script occurrence")
+	}
 	input.Reference, input.CallGraph = sourceDocument, graph
 	input.AvailableInputs = []rule.InputKind{rule.Scripts, rule.Invocations, rule.Execution}
-	input.BuildShellScriptInput = func(_ context.Context, occurrence checkinputs.OccurrenceID, _ *string) (*checkinputs.ShellScriptInput, error) {
+	input.BuildShellScriptInput = func(_ context.Context, occurrence invocation.ID, _ *string) (*checkinputs.ShellScriptInput, error) {
 		if occurrence != script.Occurrence.ID {
 			t.Fatalf("unexpected script occurrence: %v", occurrence)
 		}
@@ -76,7 +81,7 @@ func analyzeSources(t *testing.T, component checkinputs.Checker, input checkinpu
 		}
 		return prepared, nil
 	}
-	return executor.Run(t.Context(), input, []checkinputs.Registration{{Checker: component, Options: input.Options}})
+	return executor.Run(t.Context(), input, []results.AnalyzerRegistration{{Analyzer: component, Options: input.Options}})
 }
 
 func TestGrantedSourcesIncludeCleanNestedAndExternalFiles(t *testing.T) {
@@ -89,7 +94,7 @@ VALUE=clean
 		"lib/nested.sh": &fstest.MapFile{Data: []byte("FLAGS=one\n")},
 	}}
 	external := &sourceFiles{FS: fstest.MapFS{"shared.sh": &fstest.MapFile{Data: []byte("SHARED=two\n")}}}
-	input := checkinputs.Input{
+	input := checkinputs.AnalyzerInput{
 		Options:     json.RawMessage(`{"external-sources":true,"source-path":["/sources/0"]}`),
 		SourceRoots: []checkinputs.SourceRoot{{Host: "/actual/repo", Guest: "/workspace"}},
 		Scripts: []checkinputs.Script{sourceScript(`. shared.sh
@@ -122,7 +127,7 @@ func TestSourceEditChangesSubsequentAnalysis(t *testing.T) {
 		content  string
 		warnings int
 	}{{"FLAGS=one\n", 0}, {"FLAGS='one two'\n", 1}} {
-		input := checkinputs.Input{
+		input := checkinputs.AnalyzerInput{
 			Options: json.RawMessage(`{"external-sources":true}`),
 			Scripts: []checkinputs.Script{sourceScript(". ./values.sh\necho $FLAGS\n")},
 			Files:   []checkinputs.FileSystem{{Path: "/workspace", FS: preopens.ImmutableFS{FS: fstest.MapFS{"values.sh": &fstest.MapFile{Data: []byte(tc.content)}}}}},
@@ -139,7 +144,7 @@ func TestSourceEditChangesSubsequentAnalysis(t *testing.T) {
 
 func TestSourcedParseFailureIsReportedAtInvocation(t *testing.T) {
 	component := load(t)
-	findings, err := analyzeSources(t, component, checkinputs.Input{
+	findings, err := analyzeSources(t, component, checkinputs.AnalyzerInput{
 		Options: json.RawMessage(`{"external-sources":true}`),
 		Scripts: []checkinputs.Script{sourceScript(". ./broken.sh\nprintf 'ok\\n'\n")},
 		Files: []checkinputs.FileSystem{{Path: "/workspace", FS: preopens.ImmutableFS{FS: fstest.MapFS{
@@ -180,7 +185,7 @@ func TestUnknownDirectoryUsesOnlyIndependentSourcePaths(t *testing.T) {
 			} else {
 				script.Runtime.DirectoryKnown = false
 			}
-			findings, err := analyzeSources(t, component, checkinputs.Input{
+			findings, err := analyzeSources(t, component, checkinputs.AnalyzerInput{
 				Options: json.RawMessage(tc.options), Scripts: []checkinputs.Script{script},
 				SourceRoots: []checkinputs.SourceRoot{{Host: "/repo", Guest: "/sources/0"}},
 				Files:       []checkinputs.FileSystem{{Path: "/sources/0", FS: preopens.ImmutableFS{FS: files}}},
@@ -202,7 +207,7 @@ func TestAbsoluteSourceSearchOrderMatchesShellCheck(t *testing.T) {
 		if shadow {
 			workspace["sources/0/values.sh"] = &fstest.MapFile{Data: []byte("FLAGS='one two'\n")}
 		}
-		findings, err := analyzeSources(t, component, checkinputs.Input{
+		findings, err := analyzeSources(t, component, checkinputs.AnalyzerInput{
 			Options: json.RawMessage(`{"external-sources":true}`),
 			Scripts: []checkinputs.Script{sourceScript(". /sources/0/values.sh\necho $FLAGS\n")},
 			Files: []checkinputs.FileSystem{
