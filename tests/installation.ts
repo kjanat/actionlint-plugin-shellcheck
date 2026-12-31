@@ -78,14 +78,15 @@ export async function verify({
 	runResult,
 }: Context): Promise<{ checks: string[]; probe: string[] }> {
 	const probe = ['check', '--json', '--no-tool', 'ruff', 'workflow.yml'];
-	const result = object(JSON.parse(await run(probe, 1)));
+	const result = object(JSON.parse(await run(probe)));
 	assert.equal(result.completed, true);
-	assert.equal(result.exit_code, 1);
+	assert.equal(result.exit_code, 0);
 	assert.ok(Array.isArray(result.diagnostics));
 	assert.equal(result.diagnostics.length, 1);
 	const diagnostic = object(result.diagnostics[0]);
 	assert.equal(diagnostic.rule, 'shellcheck');
 	assert.equal(diagnostic.code, 'SC2086');
+	assert.equal(diagnostic.severity, 'info');
 	assert.equal(diagnostic.message, 'Double quote to prevent globbing and word splitting');
 	assert.deepEqual(diagnostic.start, { line: 8, column: 16 });
 	assert.deepEqual(diagnostic.end, { line: 8, column: 22 });
@@ -105,14 +106,15 @@ export async function verify({
 	);
 	assert.match(blocked.stderr, /also an input/);
 	assert.equal(await readFile(path, 'utf8'), source);
-	const annotated = object(JSON.parse(await run(['check', '--json', '--no-tool', 'ruff', 'directives.yml'], 1)));
+	const annotated = object(JSON.parse(await run(['check', '--json', '--no-tool', 'ruff', 'directives.yml'])));
 	assert.equal(annotated.completed, true);
-	assert.equal(annotated.exit_code, 1);
+	assert.equal(annotated.exit_code, 0);
 	assert.ok(Array.isArray(annotated.diagnostics));
 	assert.equal(annotated.diagnostics.length, 1);
 	const remaining = object(annotated.diagnostics[0]);
 	assert.equal(remaining.rule, 'shellcheck');
 	assert.equal(remaining.code, 'SC2086');
+	assert.equal(remaining.severity, 'info');
 	assert.deepEqual(remaining.start, { line: 12, column: 19 });
 	assert.deepEqual(remaining.end, { line: 12, column: 27 });
 	assert.ok(Array.isArray(remaining.fixes));
