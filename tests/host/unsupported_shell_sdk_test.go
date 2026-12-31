@@ -5,8 +5,8 @@ import (
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/checking"
-	checkinputs "actionlint.kjanat.dev/v2/internal/checking/inputs"
 	"actionlint.kjanat.dev/v2/internal/input/workspace"
+	"actionlint.kjanat.dev/v2/internal/results"
 )
 
 func TestDialectOverrideDoesNotEnableUnsupportedShells(t *testing.T) {
@@ -14,11 +14,11 @@ func TestDialectOverrideDoesNotEnableUnsupportedShells(t *testing.T) {
 	for _, options := range []string{"", `{"shell":"bash"}`} {
 		t.Run(options, func(t *testing.T) {
 			component := load(t)
-			registration := checkinputs.Registration{Checker: component}
+			registration := results.AnalyzerRegistration{Analyzer: component}
 			if options != "" {
 				registration.Options = json.RawMessage(options)
 			}
-			result, err := checking.Analyze(t.Context(), checking.Options{Tools: pluginTools(), Analyzers: []checkinputs.Registration{registration}}, []workspace.Source{{Path: "workflow.yml", Content: []byte(source)}})
+			result, err := checking.Analyze(t.Context(), checking.Options{Tools: pluginTools(), Analyzers: []results.AnalyzerRegistration{registration}}, []workspace.InputFile{{Path: "workflow.yml", Content: []byte(source)}})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	checkinputs "actionlint.kjanat.dev/v2/internal/checking/inputs"
+	checkinputs "actionlint.kjanat.dev/v2/internal/model/checkinputs"
 )
 
 func TestToolIntegrationNegotiatesConfigurationAndGrants(t *testing.T) {
