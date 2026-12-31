@@ -1,0 +1,56 @@
+name: Build ShellCheck plugin
+description: Test or package the plugin from the action's own source archive.
+inputs:
+  check:
+    description: Run Rust tests and lints instead of packaging.
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - name: Install the pinned Rust toolchain
+      working-directory: ${{ github.action_path }}
+      shell: bash
+      run: rustup toolchain install
+    - name: Set the package version from the release tag
+      if: github.ref_type == 'tag'
+      working-directory: ${{ github.action_path }}
+      shell: bash
+      run: |
+        tag="$(cat VERSION)"
+        test "$tag" = "$GITHUB_REF_NAME"
+        version="${tag#v}"
+        [[ "$tag" == v* && "$version" =~ ^[0-9][0-9A-Za-z.+-]*$ ]]
+        sed -i -E '/^\[package\]$/,/^\[/ s/^(version[[:space:]]*=[[:space:]]*)"[^"]+"/\1"'"$version"'"/' Cargo.toml
+        sed -i -E '/^name = "actionlint-plugin-shellcheck"$/ { n; s/^version = "[^"]+"/version = "'"$version"'"/; }' Cargo.lock
+    - name: Unit tests
+      if: inputs.check == 'true'
+      working-directory: ${{ github.action_path }}
+      shell: bash
+      run: cargo test --locked --all-features
+    - name: Clippy
+      if: inputs.check == 'true'
+      working-directory: ${{ github.action_path }}
+      shell: bash
+      run: cargo clippy --locked --all-targets --all-features -- -Dwarnings
+    - name: Formatting
+      if: inputs.check == 'true'
+      working-directory: ${{ github.action_path }}
+      shell: bash
+      run: cargo fmt --check
+    - name: Build the component
+      if: inputs.check != 'true'
+      working-directory: ${{ github.action_path }}
+      shell: bash
+      run: cargo build --locked --release --lib --target wasm32-wasip2
+    - name: Package the component and static metadata
+      if: inputs.check != 'true'
+      working-directory: ${{ github.action_path }}
+      shell: bash
+      run: cargo run --locked --features package --bin package --
+        target/wasm32-wasip2/release/actionlint_plugin_shellcheck.wasm artifacts
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: inputs.check != 'true'
+      with:
+        name: actionlint-plugin-shellcheck
+        path: ${{ github.action_path }}/artifacts/
+        if-no-files-found: error
