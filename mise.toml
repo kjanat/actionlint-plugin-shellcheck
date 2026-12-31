@@ -5,7 +5,7 @@
 "github:kjanat/kprint"    = "latest"
 "github:kjanat/runner"    = "0.28.0"
 "github:rvben/rumdl"      = "0.5.0"
-"github:tombi-toml/tombi" = "1.11.2"
+"github:tombi-toml/tombi" = "1.12.11"
 deno                      = "2.9.10"
 go                        = "1.27.5"
 golangci-lint             = "2.16.0"
