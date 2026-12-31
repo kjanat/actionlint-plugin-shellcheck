@@ -137,7 +137,7 @@ locally.
 
 ## Release
 
-Enable immutable releases in the repository settings, then push a signed `v` tag. The build action sets the Cargo package and lockfile version from the exported `VERSION` file before running locked Cargo builds. The packager reads the same file for the release metadata. The release workflow reuses CI and downloads the tested package and receipt. The registry's shared `publish` action requires both.
+Enable immutable releases in the repository settings, then push a signed `v` tag. The packager reads the exported `VERSION` file for the release metadata. Cargo builds keep the manifest and lockfile at `0.0.0`. The release workflow reuses CI and downloads the tested package and receipt. The registry's shared `publish` action requires both.
 It uses `contents: write` to publish files and `id-token: write` to authenticate the tag and repository. It needs no
 publisher secret.
 
