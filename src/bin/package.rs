@@ -18,7 +18,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             description: env!("CARGO_PKG_DESCRIPTION"),
             license: env!("CARGO_PKG_LICENSE"),
             repository: env!("CARGO_PKG_REPOSITORY"),
-            version: env!("CARGO_PKG_VERSION"),
+            version: include_str!("../../VERSION")
+                .trim()
+                .strip_prefix('v')
+                .unwrap_or(env!("CARGO_PKG_VERSION")),
         },
         engine: Engine {
             name: "rshellcheck",

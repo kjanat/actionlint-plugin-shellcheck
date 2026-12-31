@@ -19,36 +19,15 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { persist-credentials: false }
-      - name: Install the pinned Rust toolchain
-        run: rustup toolchain install
-      - name: Unit tests
-        run: cargo test --locked --all-features
-      - name: Clippy
-        run: cargo clippy --locked --all-targets --all-features -- -Dwarnings
-      - name: Formatting
-        run: cargo fmt --check
+      - uses: $/
+        with: { check: "true" }
 
   package:
     name: Package the component
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { persist-credentials: false }
-      - name: Install the pinned Rust toolchain
-        run: rustup toolchain install
-      - name: Build the component
-        run: cargo build --locked --release --lib --target wasm32-wasip2
-      - name: Package the component and static metadata
-        run: cargo run --locked --features package --bin package --
-          target/wasm32-wasip2/release/actionlint_plugin_shellcheck.wasm artifacts
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: actionlint-plugin-shellcheck
-          path: artifacts/
-          if-no-files-found: error
+      - uses: $/
 
   host:
     name: Host integration
