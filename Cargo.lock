@@ -17,7 +17,7 @@ dependencies = [
 
 [[package]]
 name = "actionlint-plugin-shellcheck"
-version = "0.3.1"
+version = "0.0.0"
 dependencies = [
  "actionlint-extension-api",
  "rshellcheck-core",
