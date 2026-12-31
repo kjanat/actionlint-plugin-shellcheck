@@ -1,28 +1,31 @@
 #:schema https://mise.jdx.dev/schema/mise.json
 #:tombi toml-version = "v1.1.0"
 
-[tools]
-"github:kjanat/kprint"    = "latest"
-"github:kjanat/runner"    = "0.28.0"
-"github:rvben/rumdl"      = "0.5.0"
-"github:tombi-toml/tombi" = "1.12.11"
-deno                      = "2.9.10"
-go                        = "1.27.5"
-golangci-lint             = "2.16.0"
+[tools]  # tombi: format.rules.table-keys-order = "ascending"
+"github:WebAssembly/binaryen" = {
+  version        = "133",
+  version_prefix = "version_",
+  filter_bins    = ["wasm-opt"],
+}
+"github:kjanat/deno"          = {
+  version = "preview-jsr-subpaths-f66078a",
+  bin     = "deno",
+}
+"github:kjanat/kprint"        = "latest"
+"github:kjanat/runner"        = "0.28.0"
+"github:rvben/rumdl"          = "latest"
+"github:tombi-toml/tombi"     = "latest"
+go                            = "1.27.5"
+golangci-lint                 = "2.16.0"
 
-[tools."github:WebAssembly/binaryen"]
-version        = "133"
-version_prefix = "version_"
-filter_bins    = ["wasm-opt"]
-
-[deps.deno]
+[deps.deno]  # tombi: format.rules.table-keys-order = "ascending"
 auto    = true
-sources = ["deno.lock", "scripts/**/*.ts", "tests/*.ts"]
 run     = "deno install"
+sources = ["deno.lock", "scripts/**/*.ts", "tests/*.ts"]
 
-[settings]
+[settings]  # tombi: format.rules.table-keys-order = "ascending"
 experimental        = true
 minimum_release_age = "0s"
 
-[env]
+[env]  # tombi: format.rules.table-keys-order = "ascending"
 RUSTUP_AUTO_INSTALL = 1
