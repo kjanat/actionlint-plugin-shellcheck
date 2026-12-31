@@ -1,5 +1,6 @@
 use rshellcheck_core::Severity;
 use rshellcheck_core::Shell;
+use rshellcheck_core::interface::ExtendedAnalysisMode;
 use serde::Deserialize;
 
 #[derive(Deserialize, Default)]
@@ -57,7 +58,7 @@ pub struct Options {
     pub shell: Option<String>,
     pub disable: Vec<i64>,
     pub enable: Vec<String>,
-    pub extended_analysis: Option<bool>,
+    pub extended_analysis: Option<ExtendedAnalysisMode>,
     pub severity: Severity,
     pub external_sources: bool,
     pub source_path: Vec<String>,
@@ -129,7 +130,13 @@ impl Options {
             shell: raw.shell,
             disable,
             enable: raw.enable,
-            extended_analysis: raw.extended_analysis,
+            extended_analysis: raw.extended_analysis.map(|enabled| {
+                if enabled {
+                    ExtendedAnalysisMode::Full
+                } else {
+                    ExtendedAnalysisMode::None
+                }
+            }),
             severity,
             external_sources: raw.external_sources,
             source_path: raw.source_path,
@@ -139,6 +146,7 @@ impl Options {
 
 #[cfg(test)]
 mod tests {
+    use super::ExtendedAnalysisMode;
     use super::Options;
     use super::parse_code;
     use rshellcheck_core::Severity;
@@ -156,13 +164,20 @@ mod tests {
     }
 
     #[test]
+    fn enabled_analysis_follows_sourced_files() {
+        let options = Options::parse(r#"{"extended-analysis":true}"#)
+            .unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(options.extended_analysis, Some(ExtendedAnalysisMode::Full));
+    }
+
+    #[test]
     fn options_are_validated() {
         let options = Options::parse(r#"{"shell": "dash", "disable": ["SC2086", "2034"], "enable": ["avoid-nullary-conditions"], "extended-analysis": false, "severity": "warning"}"#)
             .unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(options.shell.as_deref(), Some("dash"));
         assert_eq!(options.disable, vec![2086, 2034]);
         assert_eq!(options.enable, vec!["avoid-nullary-conditions"]);
-        assert_eq!(options.extended_analysis, Some(false));
+        assert_eq!(options.extended_analysis, Some(ExtendedAnalysisMode::None));
         assert!(matches!(options.severity, Severity::WarningC));
         for (source, fragment) in [
             (r#"{"shell": "fish"}"#, "shell \"fish\""),
