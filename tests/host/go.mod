@@ -5,7 +5,7 @@ go 1.27.0
 toolchain go1.27.5
 
 require (
-	actionlint.kjanat.dev/v2 v2.0.0-20261230192658-8245a0ed1b1b
+	actionlint.kjanat.dev/v2 v2.0.0-20261231224833-6490ebcf52a5
 	github.com/kjanat/wacogo v0.8.0
 )
 
