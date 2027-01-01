@@ -1,5 +1,5 @@
-actionlint.kjanat.dev/v2 v2.0.0-20261230192658-8245a0ed1b1b h1:Wcrxw39zbiLWaplu0cT6Mm8HLyNZjrb/h2Q2/oOVfnI=
-actionlint.kjanat.dev/v2 v2.0.0-20261230192658-8245a0ed1b1b/go.mod h1:Pd+3WIRxprv4BDqV6/LfI6uzztPkVR/yRailvycSlok=
+actionlint.kjanat.dev/v2 v2.0.0-20261231224833-6490ebcf52a5 h1:N3M9NoUYL9QQmn6Wggo4oc3Y5MqCaOVtVHJo56bpDI8=
+actionlint.kjanat.dev/v2 v2.0.0-20261231224833-6490ebcf52a5/go.mod h1:Pd+3WIRxprv4BDqV6/LfI6uzztPkVR/yRailvycSlok=
 github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
 github.com/ProtonMail/go-crypto v1.5.2 h1:cucYnvqcY7UOXVD//mSyjeaPY0SSN3v5cDkYPxumINk=
